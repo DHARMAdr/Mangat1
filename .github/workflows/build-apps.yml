@@ -1,0 +1,93 @@
+# MangaFlow standalone apps (Android APK, Windows, Mac, Linux). Only in the Mangat1 repository.
+# WHY: builds the installers on GitHub's computers, so nothing has to be installed on your PC.
+# HOW: Actions tab -> "Build apps" -> Run workflow (or push a tag like v1.0.1). The files appear under the run's "Artifacts" and, for tags, in Releases.
+# IMPROVE: add code-signing secrets so Windows/Mac do not show "unknown publisher" warnings.
+name: Build apps
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "App version, for example 1.0.1"
+        default: "1.0.0"
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      v: ${{ steps.v.outputs.v }}
+    steps:
+      - id: v
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then echo "v=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT; else echo "v=${{ inputs.version }}" >> $GITHUB_OUTPUT; fi
+  desktop:
+    needs: version
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Copy the site into the app
+        shell: bash
+        run: |
+          mkdir -p apps/desktop/www
+          for f in *.html *.js *.css *.webmanifest *.png; do [ -f "$f" ] && cp "$f" apps/desktop/www/; done
+          cp -r ocr apps/desktop/www/ 2>/dev/null || true
+          rm -f apps/desktop/www/worker.js apps/desktop/www/accounts-worker.js apps/desktop/www/sw.js
+      - name: Set version and build
+        shell: bash
+        working-directory: apps/desktop
+        run: |
+          npm version ${{ needs.version.outputs.v }} --no-git-tag-version --allow-same-version
+          npm install
+          npx electron-builder --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mangaflow-${{ matrix.os }}
+          path: |
+            apps/desktop/dist/*.exe
+            apps/desktop/dist/*.dmg
+            apps/desktop/dist/*.AppImage
+  android:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Create the Android project
+        shell: bash
+        run: |
+          mkdir -p apps/android/app/www
+          for f in *.html *.js *.css *.webmanifest *.png; do [ -f "$f" ] && cp "$f" apps/android/app/www/; done
+          cp -r ocr apps/android/app/www/ 2>/dev/null || true
+          rm -f apps/android/app/www/worker.js apps/android/app/www/accounts-worker.js apps/android/app/www/sw.js
+          cd apps/android/app
+          npm init -y
+          npm install @capacitor/core @capacitor/cli @capacitor/android
+          npx cap init MangaFlow io.github.dharmadr.mangaflow --web-dir www
+          npx cap add android
+          python3 ../patch.py android ${{ needs.version.outputs.v }}
+          npx cap sync android
+          cd android && chmod +x gradlew && ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mangaflow-android-apk
+          path: apps/android/app/android/app/build/outputs/apk/debug/*.apk
+  release:
+    if: github.ref_type == 'tag'
+    needs: [desktop, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out }
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: out/**/*
