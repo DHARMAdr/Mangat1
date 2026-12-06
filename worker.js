@@ -30,6 +30,9 @@
 // WHY: The list of websites allowed to use this proxy. HOW: The code compares the request's Origin with this list.
 // IMPROVE: Fill it with your own site, e.g. your github.io address, so strangers cannot use your proxy.
 const ALLOWED = [];
+// ROUND 79: the installed apps send these origins (Android app = https://localhost, Windows/Mac app = "null"; no origin at all = native request). They are always accepted, even when ALLOWED has
+// your site in it, otherwise the apps get "forbidden origin". IMPROVE: remove this line if you never use the apps.
+const APP_ORIGINS = ['https://localhost', 'http://localhost', 'capacitor://localhost', 'null', ''];
 // WHY: An optional password for the proxy. HOW: When not empty, requests need ?k=SECRET. IMPROVE: Remember it is visible
 // in the web page, so it only stops casual use.
 const TOKEN = '';                      // optional secret, e.g. 'x7Kq29'. Empty = no token needed.
@@ -80,7 +83,7 @@ export default {
     // WHY: The CORS headers that let the browser read our answer. HOW: If ALLOWED has entries we allow only the asking
     // origin, otherwise any (*). IMPROVE: Return the origin only after it is checked.
     const cors = {
-      'Access-Control-Allow-Origin': ALLOWED.length ? origin : '*',
+      'Access-Control-Allow-Origin': ALLOWED.length && origin ? origin : '*',
       'Access-Control-Allow-Methods': 'GET, OPTIONS',
       'Access-Control-Allow-Headers': '*'
     };
@@ -90,7 +93,7 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     // WHY: Refuse sites that are not allowed. HOW: When ALLOWED is not empty and the origin is not in it, return 403
     // forbidden. IMPROVE: Also check the Referer header.
-    if (ALLOWED.length && !ALLOWED.includes(origin)) return new Response('forbidden origin', { status: 403, headers: cors });
+    if (ALLOWED.length && !ALLOWED.includes(origin) && !APP_ORIGINS.includes(origin)) return new Response('forbidden origin', { status: 403, headers: cors });
     // WHY: This proxy only needs to read data. HOW: Any method other than GET gets 405. IMPROVE: None needed.
     if (request.method !== 'GET') return new Response('GET only', { status: 405, headers: cors });
 

@@ -372,7 +372,10 @@
     proxyHealth.set(tpl, h);
   }
   function proxyList(forPost) {
-    const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? [location.origin + '/proxy?url={url}'] : [];
+    // ROUND 79: inside the Android app the page address is also "localhost", but there is NO local launcher there. The old line added https://localhost/proxy as the first server, so every
+    //   request failed on it first (slow, and the app looked broken). HOW: skip it when the Capacitor app wrapper is present. IMPROVE: use the phone's own network (no server) for pages.
+    const nativeApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) || !!window.MF_APP;
+    const local = !nativeApp && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? [location.origin + '/proxy?url={url}'] : [];
     if (forPost) return [...local, ...settings.proxies.filter(p => !DEFAULT_PROXIES.includes(p))];
     // WHY: our own proxies first, then the ones the user added. HOW: spread both lists into one new array; sleeping free proxies are left out while others remain.
     const all = [...local, ...settings.proxies], awake = all.filter(p => !proxyAsleep(p));
@@ -1247,7 +1250,7 @@
     box.innerHTML = '';
     // WHY: work out which proxy route is in use. HOW: 'local' = running on localhost, 'own' = at least one proxy that is not
     // a free default. IMPROVE: none needed.
-    const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), own = settings.proxies.some(p => !DEFAULT_PROXIES.includes(p));
+    const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()), own = settings.proxies.some(p => !DEFAULT_PROXIES.includes(p));
     // WHY: a helper that makes one chip button. HOW: creates a button with text, adds a click function if given, and appends
     // it to the box. IMPROVE: none needed.
     const chip = (text, fn) => { const x = document.createElement('button'); x.type = 'button'; x.className = 'chip2'; x.textContent = text; if (fn) x.onclick = fn; box.appendChild(x); };

@@ -1,7 +1,7 @@
 # MANGAFLOW — Project Reference, Code Map & Build History
 *GitHub repo: https://github.com/DHARMAdr/Mangat0 · Site: https://dharmadr.github.io/Mangat0/*
 *Cloudflare Workers: `worker.js` (page/image proxy) and `accounts-worker.js` (cloud profiles, D1 database)*
-*Last updated: Round 78 — 2026-12-06 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
+*Last updated: Round 79 — 2026-12-06 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
 
 > This ONE file replaces every older copy. It has (1) the page naming we use, (2) what every file is for, (3) for every part of every file **why it exists / how it works / how it can be improved**, (4) the complete history up to the latest round, (5) how to continue with Claude.
 
@@ -825,3 +825,9 @@ Paste this file at the start of a new session to give Claude full context. Then 
 - **Standalone apps (Mangat1 only):** `.github/workflows/build-apps.yml`, `apps/desktop` (Electron: Windows/Mac/Linux), `apps/android` (Capacitor + `MainActivity.java` with Share entry and keep-awake bridge). "Check for updates" button in Settings (pwa.js) and in the desktop menu reads the newest GitHub release of the app repo. NOT yet built or tested on a real phone/PC (the workspace has no Android/Windows tooling). iOS needs an Apple developer account and a Mac build: not included.
 - Open items: roliascan "not shown in reading mode" false alarm; hiperdex hotlinked images; a mirror fallback for sites that block fetching; translation quality (needs a sample + language pair).
 - Regression after the change: a1 48, a2 50, a3 82 PASS, kings reup/gap OK, mgeko OK.
+
+## 4zm. Round 79 — Android app fit + server errors inside the apps
+- **Cause 1 (servers failing in the app):** the Android app shows the site at `https://localhost`, and `proxyList()` treats "localhost" as "running the local launcher" and put `https://localhost/proxy?url={url}` FIRST in the server list. That address does not exist in the app, so every page/picture request failed there first. Fix: skipped when `window.Capacitor.isNativePlatform()` (or `MF_APP`) is present. Mock `r79a.js`: 19 wasted calls -> 0.
+- **Cause 2 (your Cloudflare servers):** a server that lists allowed sites answers "forbidden origin" to the apps, whose origin is `https://localhost` (Android) or `null` (Windows/Mac). `worker.js` and `accounts-worker.js` now always accept these (constant `APP_ORIGINS`); accounts `/ping` reports version 5. The deployed workers must be REPLACED with the new files (Cloudflare -> Edit code -> paste -> Deploy).
+- **Cause 3 (page under the status bar, header hidden):** the Android build used the newest Capacitor, which forces edge-to-edge. Now pinned to Capacitor 6, and `MainActivity.java` also pads the page by the system bars / notch / keyboard.
+- Workflow: Java 17; release job needs the version job (tag no longer empty).

@@ -64,7 +64,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 21 }
+        with: { distribution: temurin, java-version: 17 }
       - name: Create the Android project
         shell: bash
         run: |
@@ -74,7 +74,7 @@ jobs:
           rm -f apps/android/app/www/worker.js apps/android/app/www/accounts-worker.js apps/android/app/www/sw.js
           cd apps/android/app
           npm init -y
-          npm install @capacitor/core @capacitor/cli @capacitor/android
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6   # version 6: normal screen layout (newer ones force the page under the status bar)
           npx cap init MangaFlow io.github.dharmadr.mangaflow --web-dir www
           npx cap add android
           python3 ../patch.py android ${{ needs.version.outputs.v }}

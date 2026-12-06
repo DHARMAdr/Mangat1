@@ -82,10 +82,12 @@ export default {
   async fetch(request, env) {
     // --- CORS: which web pages may talk to this Worker ---------------------------------
     const origin = request.headers.get('Origin') || '';
+    // ROUND 79: the installed apps send https://localhost (Android) or "null" (Windows/Mac) as origin: always accepted, plus the ones you listed.
     const allowed = (env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+    if (allowed.length) allowed.push('https://localhost', 'http://localhost', 'capacitor://localhost', 'null', '');
     const cors = { 'Access-Control-Allow-Origin': allowed.length ? (allowed.includes(origin) ? origin : 'null') : '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Vary': 'Origin' };
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });          // the browser's pre-check
-    if (request.method === 'GET' && new URL(request.url).pathname.replace(/\/+$/, '') === '/ping') return json({ ok: true, version: 4, note: 'accounts-worker.js round 38 is running' }, 200, cors);
+    if (request.method === 'GET' && new URL(request.url).pathname.replace(/\/+$/, '') === '/ping') return json({ ok: true, version: 5, note: 'accounts-worker.js round 79 is running' }, 200, cors);
     // WHY: refuse web pages that are not yours. HOW: when ALLOWED_ORIGINS is set, any other Origin gets 403. IMPROVE: log
     // refused origins.
     if (allowed.length && !allowed.includes(origin)) return json({ error: 'this site is not allowed' }, 403, cors);
