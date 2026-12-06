@@ -24,7 +24,7 @@ public class MainActivity extends BridgeActivity {
       }
     }, "MFNative");
     // tell the page it runs inside the app (shows "Check for updates")
-    getBridge().getWebView().post(() -> getBridge().getWebView().evaluateJavascript("window.MF_APP={version:'" + BuildConfig.VERSION_NAME + "',platform:'android'}", null));
+    getBridge().getWebView().post(() -> getBridge().getWebView().evaluateJavascript("window.MF_APP={version:'" + "__VERSION__" + "',platform:'android'}", null));
     handleShare(getIntent());
   }
 

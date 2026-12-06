@@ -16,7 +16,7 @@ s = s.replace('android:launchMode="singleTask"', 'android:launchMode="singleTask
 open(man, 'w').write(s)
 dest = os.path.join(proj, 'app/src/main/java/io/github/dharmadr/mangaflow/MainActivity.java')
 os.makedirs(os.path.dirname(dest), exist_ok=True)
-shutil.copy(os.path.join(os.path.dirname(__file__), 'MainActivity.java'), dest)
+open(dest, 'w').write(open(os.path.join(os.path.dirname(__file__), 'MainActivity.java')).read().replace('__VERSION__', ver))   # the version is written into the Java file (BuildConfig is switched off in new Android builds)
 g = os.path.join(proj, 'app/build.gradle'); t = open(g).read()
 t = re.sub(r'versionName\s+"[^"]*"', 'versionName "%s"' % ver, t)
 open(g, 'w').write(t)
