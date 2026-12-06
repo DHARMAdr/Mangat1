@@ -24,8 +24,11 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     if (!window.MF_APP) return;
     const dlg = document.getElementById('settings'); if (!dlg || document.getElementById('mfUpd')) return;
     const box = document.createElement('div'); box.style.cssText = 'margin:12px 0;padding:10px;border:1px solid #8884;border-radius:10px';
-    box.innerHTML = '<b>App version ' + (window.MF_APP.version || '?') + '</b> (' + (window.MF_APP.platform || 'app') + ')<br><button type="button" id="mfUpd">Check for updates</button> <span id="mfUpdMsg"></span>';
+    box.innerHTML = '<b>App version ' + (window.MF_APP.version || '?') + '</b> (' + (window.MF_APP.platform || 'app') + ')<br><button type="button" id="mfUpd">Check for updates</button> <button type="button" id="mfLive">Update site files</button> <button type="button" id="mfLiveReset">Use built-in files</button> <span id="mfUpdMsg"></span>';
     dlg.appendChild(box);
+    const live = fn => async () => { const m = document.getElementById('mfUpdMsg'); if (typeof window[fn] !== 'function') { m.textContent = 'Not available in this app.'; return; } m.textContent = 'Working…'; const r = await window[fn](fn === 'MFLiveUpdate'); m.textContent = r.message; };
+    document.getElementById('mfLive').addEventListener('click', live('MFLiveUpdate'));
+    document.getElementById('mfLiveReset').addEventListener('click', live('MFLiveReset'));
     document.getElementById('mfUpd').addEventListener('click', async () => {
       const m = document.getElementById('mfUpdMsg'); m.textContent = 'Checking…';
       const r = await window.MFCheckUpdate();
@@ -34,5 +37,5 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       else m.textContent = 'You have the newest version (' + r.latest + ').';
     });
   }
-  window.addEventListener('load', () => setTimeout(addButton, 600));
+  window.addEventListener('load', () => { let n = 0; const t = setInterval(() => { addButton(); if (document.getElementById('mfUpd') || ++n > 20) clearInterval(t); }, 500); });   // the Android app announces itself a little late
 })();

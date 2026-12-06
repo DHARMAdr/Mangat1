@@ -831,3 +831,10 @@ Paste this file at the start of a new session to give Claude full context. Then 
 - **Cause 2 (your Cloudflare servers):** a server that lists allowed sites answers "forbidden origin" to the apps, whose origin is `https://localhost` (Android) or `null` (Windows/Mac). `worker.js` and `accounts-worker.js` now always accept these (constant `APP_ORIGINS`); accounts `/ping` reports version 5. The deployed workers must be REPLACED with the new files (Cloudflare -> Edit code -> paste -> Deploy).
 - **Cause 3 (page under the status bar, header hidden):** the Android build used the newest Capacitor, which forces edge-to-edge. Now pinned to Capacitor 6, and `MainActivity.java` also pads the page by the system bars / notch / keyboard.
 - Workflow: Java 17; release job needs the version job (tag no longer empty).
+
+## 4zn. Round 80 (apps only) — automatic core-file updates inside the apps
+- `apps/shared/live-update.js` + `apps/shared/sw.js` (Android): asks GitHub for the newest Mangat1 commit, downloads every core file into the cache `mf-live` (all or nothing), the service worker serves from it first, the built-in copy is the fallback. Quiet check at most every 6 h, plus Settings buttons "Update site files" / "Use built-in files". The repo's `index.html` gets the updater `<script>` added when cached.
+- `apps/desktop/main.js` (Windows/Mac/Linux): same idea with a folder `<user data>/live`; menu "Update site files now"; preload exposes `MFLiveUpdate/MFLiveReset` to the Settings buttons (`pwa.js`).
+- Skipped on purpose: `worker.js`, `accounts-worker.js`, `sw.js`, notes, packages, `apps/`, `.github/`.
+- Mock test `r79b.js`: failed download changes nothing, success serves the new `app.js`, right `text/css` label, updater kept, reset restores the built-in files. Desktop part and real-phone behaviour are not tested here.
+- Cloudflare note: the accounts server variable `ALLOWED_ORIGINS` must also list `https://localhost,http://localhost,capacitor://localhost,null` for the apps (done by the owner).

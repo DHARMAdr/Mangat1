@@ -72,6 +72,9 @@ jobs:
           for f in *.html *.js *.css *.webmanifest *.png; do [ -f "$f" ] && cp "$f" apps/android/app/www/; done
           cp -r ocr apps/android/app/www/ 2>/dev/null || true
           rm -f apps/android/app/www/worker.js apps/android/app/www/accounts-worker.js apps/android/app/www/sw.js
+          # app-only extras: the updater and its service worker (the website copies stay untouched)
+          cp apps/shared/sw.js apps/shared/live-update.js apps/android/app/www/
+          sed -i 's#</body>#<script src="live-update.js"></script></body>#' apps/android/app/www/index.html
           cd apps/android/app
           npm init -y
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6   # version 6: normal screen layout (newer ones force the page under the status bar)
