@@ -9,6 +9,9 @@ on:
       version:
         description: "App version, for example 1.0.1"
         default: "1.0.0"
+      release:
+        description: "Also publish a GitHub Release with the files (easy download)? true or false"
+        default: "true"
   push:
     tags: ["v*"]
 permissions:
@@ -82,7 +85,7 @@ jobs:
           name: mangaflow-android-apk
           path: apps/android/app/android/app/build/outputs/apk/debug/*.apk
   release:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || inputs.release == 'true'
     needs: [desktop, android]
     runs-on: ubuntu-latest
     steps:
@@ -90,4 +93,10 @@ jobs:
         with: { path: out }
       - uses: softprops/action-gh-release@v2
         with:
-          files: out/**/*
+          tag_name: v${{ needs.version.outputs.v }}
+          name: MangaFlow apps ${{ needs.version.outputs.v }}
+          files: |
+            out/**/*.apk
+            out/**/*.exe
+            out/**/*.dmg
+            out/**/*.AppImage
