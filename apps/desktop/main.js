@@ -53,27 +53,36 @@ function openSite(link) {
   win.loadFile(path.join(root, 'index.html'), opts);
 }
 
-async function checkUpdates() {
-  try {
-    const r = await fetch('https://api.github.com/repos/DHARMAdr/Mangat1/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
-    const j = await r.json();
-    const num = s => String(s).replace(/^\D+/, '').split('.').map(Number);
-    const a = num(j.tag_name), b = num(pkg.version);
-    const newer = a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && (a[2] || 0) > (b[2] || 0))));
-    if (newer) { const c = await dialog.showMessageBox(win, { message: 'New version ' + j.tag_name + ' is available.', buttons: ['Open download page', 'Later'] }); if (c.response === 0) shell.openExternal(j.html_url); }
-    else dialog.showMessageBox(win, { message: 'You have the newest version (' + pkg.version + ').' });
-  } catch (e) { dialog.showMessageBox(win, { message: 'Could not check for updates: ' + e.message }); }
+// (The "Check for updates" button now lives in the site's own Settings window - see pwa.js - so no menu entry is needed.)
+
+// ---- SERVER ORIGIN FIX (round 80) -------------------------------------------------------------------------------------------------------
+// WHY: the page of the PC app is a local file (file://). The browser engine sends "Origin: null" or "Origin: file://" with every request to your Cloudflare servers, which only
+//      accept your website's address, so the app showed "Could not reach the accounts server". HOW: for requests to *.workers.dev ONLY, the app (a) sends your website's address as the
+//      origin, so the server accepts it exactly like from the website, and (b) tells the page the answer is allowed (the server's reply names the website, the page is a file).
+//      Nothing else is changed: manga sites and public proxies are untouched. IMPROVE: read SITE_ORIGIN from a setting if the website ever moves.
+const SITE_ORIGIN = 'https://dharmadr.github.io';
+const SERVER_URLS = process.env.MF_TEST_SERVER ? [process.env.MF_TEST_SERVER] : ['https://*.workers.dev/*'];
+function fixServerOrigin(ses) {
+  ses.webRequest.onBeforeSendHeaders({ urls: SERVER_URLS }, (d, cb) => { const h = d.requestHeaders; h['Origin'] = SITE_ORIGIN; cb({ requestHeaders: h }); });
+  ses.webRequest.onHeadersReceived({ urls: SERVER_URLS }, (d, cb) => {
+    const h = d.responseHeaders || {};
+    Object.keys(h).forEach(k => { if (/^access-control-allow-origin$/i.test(k)) delete h[k]; });
+    h['Access-Control-Allow-Origin'] = ['*'];
+    cb({ responseHeaders: h });
+  });
 }
 
 function createWindow(link) {
-  win = new BrowserWindow({ width: 1100, height: 850, backgroundColor: '#ffffff', webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false } });
+  fixServerOrigin(require('electron').session.defaultSession);
+  win = new BrowserWindow({ width: 1100, height: 850, backgroundColor: '#ffffff', autoHideMenuBar: true, webPreferences: { additionalArguments: ['--mf-version=' + pkg.version], preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false } });
   // links that leave the site (not our own files) open in the normal browser
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: 'MangaFlow', submenu: [{ label: 'Check for updates', click: checkUpdates },
-      { label: 'Update site files now', click: async () => { const r = await liveUpdate(false); dialog.showMessageBox(win, { message: r.message }); } }, { label: 'Reload', role: 'reload' }, { label: 'Full screen', role: 'togglefullscreen' }, { type: 'separator' }, { role: 'quit' }] },
-    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] }
-  ]));
+  // ROUND 80: NO menu bar (File / Edit / View). WHY: it looked bad and "Check for updates" now lives in the site's own Settings window. HOW: Windows/Linux get no menu at all (copy and paste
+  //   still work with Ctrl+C / Ctrl+V). The Mac needs a tiny Edit menu for Cmd+C / Cmd+V to work, so only that is kept. IMPROVE: add a keyboard shortcut F11 for full screen.
+  if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'MangaFlow', submenu: [{ role: 'quit' }] }, { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] }]));
+  else Menu.setApplicationMenu(null);
+  win.setMenuBarVisibility(false);
+  win.webContents.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && input.key === 'F11') win.setFullScreen(!win.isFullScreen()); });
   openSite(link);
 }
 
