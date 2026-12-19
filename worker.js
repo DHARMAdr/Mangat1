@@ -180,13 +180,21 @@ export default {
       if (looksLikePicture) init.headers['Accept'] = 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8';   // pictures: ask for pictures
       const refs = [init.headers['Referer']];
       if (looksLikePicture && !post) {
-        try { if (ref) refs.push(new URL(ref).origin + '/'); } catch { /* ignore */ }
+        try { if (ref) { const ro = new URL(ref); refs.push(ro.origin + '/');
+          // ROUND 82 (hiperdex and similar): some picture hosts only accept the site's OTHER spelling ("www." added or removed). WHY: the check is an exact text match on the host name. HOW: try both spellings.
+          refs.push(ro.protocol + '//' + (/^www\./.test(ro.hostname) ? ro.hostname.replace(/^www\./, '') : 'www.' + ro.hostname) + '/'); } } catch { /* ignore */ }
         refs.push(t.origin + '/'); refs.push('');
       }
       const tried = []; let res = null, lastErr = null;
       for (const r of refs) {
         if (tried.includes(r)) continue; tried.push(r);
         const h2 = Object.assign({}, init.headers); if (r) h2['Referer'] = r; else delete h2['Referer'];
+        // ROUND 82: a real browser loading a picture also sends Origin and the Sec-Fetch-* hints; picture hosts that check hotlinking often look at them. WHY: with only a Referer the request looked like a script.
+        //   HOW: for pictures (never for pages or POST) add Origin = the Referer's site, plus Sec-Fetch headers that say "an <img> on another site asked for this". IMPROVE: remember per host which spelling worked.
+        if (looksLikePicture && !post) {
+          try { if (r) h2['Origin'] = new URL(r).origin; } catch { /* ignore */ }
+          h2['Sec-Fetch-Dest'] = 'image'; h2['Sec-Fetch-Mode'] = 'no-cors'; h2['Sec-Fetch-Site'] = 'cross-site';
+        }
         const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 20000);
         try { res = await fetch(target, Object.assign({}, init, { headers: h2, signal: ctl.signal })); lastErr = null; }
         catch (e) { lastErr = e; res = null; }
