@@ -27,13 +27,11 @@ jobs:
           if [ "${{ github.ref_type }}" = "tag" ]; then echo "v=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT; else echo "v=${{ inputs.version }}" >> $GITHUB_OUTPUT; fi
   desktop:
     needs: version
-    # ROUND 83: one slow or failing platform must never block the whole release (the Mac runner was queued for a long time and its upload timed out once).
-    #   fail-fast false = the other platforms keep building; continue-on-error for macOS = the release still goes out with the files that exist. IMPROVE: add a note in the release text when a platform is missing.
+    # ROUND 83: Windows and Linux here; the Mac build is its own job below (desktop-mac) because GitHub's free Mac computers can wait in a queue for a long time, and that must never hold back the release.
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -56,6 +54,35 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: mangaflow-${{ matrix.os }}
+          path: |
+            apps/desktop/dist/*.exe
+            apps/desktop/dist/*.dmg
+            apps/desktop/dist/*.AppImage
+  desktop-mac:
+    needs: version
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Copy the site into the app
+        shell: bash
+        run: |
+          mkdir -p apps/desktop/www
+          for f in *.html *.js *.css *.webmanifest *.png; do [ -f "$f" ] && cp "$f" apps/desktop/www/; done
+          cp -r ocr apps/desktop/www/ 2>/dev/null || true
+          rm -f apps/desktop/www/worker.js apps/desktop/www/accounts-worker.js apps/desktop/www/sw.js
+      - name: Set version and build
+        shell: bash
+        working-directory: apps/desktop
+        run: |
+          npm version ${{ needs.version.outputs.v }} --no-git-tag-version --allow-same-version
+          npm install
+          npx electron-builder --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mangaflow-macos-latest
           path: |
             apps/desktop/dist/*.exe
             apps/desktop/dist/*.dmg
@@ -107,3 +134,16 @@ jobs:
             out/**/*.exe
             out/**/*.dmg
             out/**/*.AppImage
+  # ROUND 83: the Mac file is added to the SAME release when its job finishes (it may start much later than the others). If it never finishes, the other downloads are already there.
+  release-mac:
+    if: always() && needs.desktop-mac.result == 'success' && needs.release.result == 'success'
+    needs: [version, desktop-mac, release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: mangaflow-macos-latest, path: out }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.version.outputs.v }}
+          files: |
+            out/**/*.dmg
