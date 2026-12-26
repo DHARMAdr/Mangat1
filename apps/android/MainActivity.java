@@ -15,6 +15,7 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import android.webkit.JavascriptInterface;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -29,6 +30,19 @@ public class MainActivity extends BridgeActivity {
       Insets b = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
       v.setPadding(b.left, b.top, b.right, b.bottom);
       return WindowInsetsCompat.CONSUMED;
+    });
+    // ROUND 84 - BACK BUTTON. WHY: Back used to close the whole app from reading mode. HOW: every Back press asks the page (window.MFBack in app.js):
+    //   'ok' = the page handled it (closed a pop-up / went to the previous screen / showed "press again"), 'exit' = close the app now,
+    //   anything else = let Capacitor do its normal thing. IMPROVE: also ask before closing while a download is running.
+    getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+      @Override public void handleOnBackPressed() {
+        getBridge().getWebView().evaluateJavascript("(function(){return window.MFBack?window.MFBack():'no'})()", value -> {
+          String v = value == null ? "no" : value;
+          if (v.contains("ok")) return;
+          if (v.contains("exit")) { finish(); return; }
+          setEnabled(false); getOnBackPressedDispatcher().onBackPressed(); setEnabled(true);
+        });
+      }
     });
     // the bridge the web page can call: window.MFNative.keepAwake(true/false)
     getBridge().getWebView().addJavascriptInterface(new Object() {

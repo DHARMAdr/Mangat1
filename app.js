@@ -8417,10 +8417,14 @@
   // ROUND 22: the Google Programmable Search JSON API. Free: 100 searches a day. Returns [{title, url, snip}] or throws an Error whose text says what to fix.
   // ROUND 24: migration from round 23 (key was always baked in). When a saved key exists (from visiting before round 24), keep it; if the old default key was saved, clear it.
   // ROUND 43: getItem is now INSIDE the try (blocked storage threw here and stopped the whole start-up), and the old key is also cleared in memory (it was written straight back by the next applySettings()).
+  // ROUND 84 - SECURITY: the old default key used to be written here in plain text (and sits in old Git history: it must be REVOKED in Google Cloud). Now only a small fingerprint (djb2 hash) of it is kept, so
+  //   the clean-up still works but no key is in the code any more. HOW: hash the saved key and compare numbers. IMPROVE: delete this migration once nobody can still have the old key saved.
+  const OLD_KEY_FP = 2813746591;
+  const keyFp = t => { let x = 5381; for (const c of String(t || '')) x = ((x * 33) ^ c.charCodeAt(0)) >>> 0; return x; };
   try {
     const raw = localStorage.getItem('mf_settings');
-    if (raw) { const s = JSON.parse(raw); if (s.googleKey === 'AIzaSyC-cqQ06mqJyhQ89x3UAqF5in6PKSF9Sds') { s.googleKey = ''; localStorage.setItem('mf_settings', JSON.stringify(s)); } }
-    if (settings.googleKey === 'AIzaSyC-cqQ06mqJyhQ89x3UAqF5in6PKSF9Sds') settings.googleKey = '';
+    if (raw) { const s = JSON.parse(raw); if (s.googleKey && keyFp(s.googleKey) === OLD_KEY_FP) { s.googleKey = ''; localStorage.setItem('mf_settings', JSON.stringify(s)); } }
+    if (settings.googleKey && keyFp(settings.googleKey) === OLD_KEY_FP) settings.googleKey = '';
   } catch { /* ignore */ }
   // ROUND 23b: gKeyOn() = a key exists AND Google has not refused it for access reasons (then the key-less Programmable Search box is used). Resets when the key is edited.
   let googleApiDead = false;
@@ -8745,6 +8749,47 @@
       resumeFromHash(true).then(release, release);
     } catch { release(); }
   });
+  // ROUND 84 - ONE "GO BACK" BRAIN (Android back button, Backspace, Alt+Left, mouse back button, Electron app-command).
+  // WHY: in the apps, Back at the top of the history closed the whole app, and Backspace did nothing at all (browsers dropped it as a
+  //   shortcut). People expect the same behaviour as a normal browser/phone: Back closes the top-most thing first, then goes to the
+  //   previous screen, and only leaves the app from Home after a second press.
+  // HOW: window.MFBack() is the single entry point. Order: open dialog -> chapter list -> search pop-up -> clip list -> previous page
+  //   (history.back(), which the popstate listener above turns into the right screen) -> from Home: native app asks twice, then exits.
+  //   It returns 'ok' (handled), 'exit' (native app may close now) or 'no' (nothing to do, let the platform decide).
+  //   Android's MainActivity.java asks this function on every Back press; desktop/web call it from the key handler just below.
+  // IMPROVE: remember scroll position per screen, and close the Settings page sections one by one.
+  let backArmedAt = 0;
+  window.MFBack = function () {
+    try {
+      const dlg = document.querySelector('dialog[open]');
+      if (dlg) { try { dlg.close(); } catch { dlg.removeAttribute('open'); } return 'ok'; }
+      if (!reader.hidden && $('#chapterMenu') && !$('#chapterMenu').hidden) { closeMenu(); return 'ok'; }
+      if ($('#searchPop') && !$('#searchPop').hidden) { closeSearch(); return 'ok'; }
+      if (typeof clipPop !== 'undefined' && clipPop && !clipPop.hidden) { closeClip(); return 'ok'; }
+      const reading = document.body.classList.contains('reading') || !reader.hidden;
+      const atHome = !reading && $('#start') && !$('#start').hidden;
+      if (!atHome) {
+        // a page we opened directly (first history entry) has nothing "behind" it: go Home instead of leaving
+        if (history.length > 1 && (history.state && history.state.mfi > 0 || /^#[rpq]=./.test(location.hash))) history.back();
+        else { if (reading) leaveReader(); goHome(); }
+        return 'ok';
+      }
+      if (!(window.MF_APP || (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()))) return 'no';
+      // native app at Home: first press = hint, second press within 2.5 s = exit (stops accidental closing)
+      if (Date.now() - backArmedAt < 2500) return 'exit';
+      backArmedAt = Date.now(); toast('Press Back again to close MangaFlow'); return 'ok';
+    } catch { return 'no'; }
+  };
+  // Keyboard / mouse: Backspace (when not typing) and Alt+Left = Back, Alt+Right = Forward. Never fires inside text boxes.
+  document.addEventListener('keydown', e => {
+    const t = e.target, typing = t && (/input|select|textarea/i.test(t.tagName) || t.isContentEditable);
+    if (typing) return;
+    if (e.key === 'Backspace' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { e.preventDefault(); if (window.MFBack() === 'exit') { /* desktop: Backspace never closes the app */ } }
+    else if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); window.MFBack(); }
+    else if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); history.forward(); }
+  });
+  // mouse side buttons (button 3 = back, 4 = forward) for desktop browsers
+  window.addEventListener('mouseup', e => { if (e.button === 3) { e.preventDefault(); window.MFBack(); } else if (e.button === 4) { e.preventDefault(); history.forward(); } });
   // START PAGE SEARCH CARD (round 10): same behaviour as the address bar (a link opens in reading mode, words search).
   // WHY: Make the big search card on the start page work. HOW: on submit, stops the page reload and opens the trimmed text
   // if not empty. The paste button reads the clipboard and fires an input event so other code reacts; on failure it shows

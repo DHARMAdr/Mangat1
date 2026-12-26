@@ -33,7 +33,13 @@ async function liveUpdate(force) {
     for (const f of files) {
       const r = await fetch('https://raw.githubusercontent.com/' + REPO + '/' + c.sha + '/' + f.path.split('/').map(encodeURIComponent).join('/'));
       if (!r.ok) throw new Error(f.path + ' -> ' + r.status);
-      const dest = path.join(tmp, f.path); fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.writeFileSync(dest, Buffer.from(await r.arrayBuffer()));
+      const buf = Buffer.from(await r.arrayBuffer());
+      // ROUND 84 - UPDATE SAFETY. WHY: the update downloads code that the app then runs, so a damaged or swapped file must never be accepted. HOW: (1) the file's git fingerprint (SHA-1 of "blob <size>\0" + bytes)
+      //   must equal the one GitHub's tree lists for that exact commit, (2) the final path must stay INSIDE the update folder (no "../" tricks). IMPROVE: sign releases and check the signature too.
+      const gitSha = require('crypto').createHash('sha1').update(Buffer.concat([Buffer.from('blob ' + buf.length + '\0'), buf])).digest('hex');
+      if (f.sha && gitSha !== f.sha) throw new Error(f.path + ' failed the integrity check');
+      const dest = path.resolve(tmp, f.path); if (!dest.startsWith(path.resolve(tmp) + path.sep)) throw new Error('unsafe path in update');
+      fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.writeFileSync(dest, buf);
     }
     fs.writeFileSync(path.join(tmp, '.sha'), c.sha);
     fs.rmSync(liveDir(), { recursive: true, force: true }); fs.renameSync(tmp, liveDir());      // switch over only now: everything arrived
@@ -74,14 +80,23 @@ function fixServerOrigin(ses) {
 
 function createWindow(link) {
   fixServerOrigin(require('electron').session.defaultSession);
-  win = new BrowserWindow({ width: 1100, height: 850, backgroundColor: '#ffffff', autoHideMenuBar: true, webPreferences: { additionalArguments: ['--mf-version=' + pkg.version], preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false } });
+  win = new BrowserWindow({ width: 1100, height: 850, backgroundColor: '#ffffff', autoHideMenuBar: true, webPreferences: { additionalArguments: ['--mf-version=' + pkg.version], preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: false, allowRunningInsecureContent: false } });
   // links that leave the site (not our own files) open in the normal browser
-  win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+  // ROUND 84 - ELECTRON SECURITY CHECKLIST. WHY: the window shows web content, so it is locked down like a browser tab. HOW: (1) only http/https links may be handed to the system browser (never file:, javascript: or app-protocol links),
+  //   (2) the window can never navigate away from the app's own files (a link click goes to the normal browser instead), (3) <webview> tags are refused, (4) every permission request (camera, microphone, location, notifications...) is denied,
+  //   (5) sandbox + contextIsolation stay ON and nodeIntegration stays OFF (set in webPreferences). IMPROVE: add a Content-Security-Policy meta tag to index.html once inline scripts are moved out.
+  const safeExternal = u => { try { return /^https?:$/.test(new URL(u).protocol); } catch { return false; } };
+  win.webContents.setWindowOpenHandler(({ url }) => { if (safeExternal(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e, url) => { if (!/^file:/i.test(url)) { e.preventDefault(); if (safeExternal(url)) shell.openExternal(url); } });
+  win.webContents.on('will-attach-webview', e => e.preventDefault());
+  require('electron').session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(['clipboard-sanitized-write', 'fullscreen', 'screen-wake-lock'].includes(perm)));   // only harmless ones are allowed (copy buttons, full screen, keep screen awake)
   // ROUND 80: NO menu bar (File / Edit / View). WHY: it looked bad and "Check for updates" now lives in the site's own Settings window. HOW: Windows/Linux get no menu at all (copy and paste
   //   still work with Ctrl+C / Ctrl+V). The Mac needs a tiny Edit menu for Cmd+C / Cmd+V to work, so only that is kept. IMPROVE: add a keyboard shortcut F11 for full screen.
   if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'MangaFlow', submenu: [{ role: 'quit' }] }, { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] }]));
   else Menu.setApplicationMenu(null);
   win.setMenuBarVisibility(false);
+  // ROUND 84: mouse/keyboard "Back" buttons (Windows app-command) go through the page's own Back logic (closes pop-ups first). IMPROVE: same for macOS swipe.
+  win.on('app-command', (e, cmd) => { if (cmd === 'browser-backward') win.webContents.executeJavaScript('window.MFBack&&window.MFBack()').catch(() => {}); else if (cmd === 'browser-forward') win.webContents.goForward(); });
   win.webContents.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && input.key === 'F11') win.setFullScreen(!win.isFullScreen()); });
   openSite(link);
 }

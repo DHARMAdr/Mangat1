@@ -12187,8 +12187,8 @@ window.MF_FIX = {
   // ROUND 43: getItem is now INSIDE the try (blocked storage threw here and stopped the whole start-up), and the old key is also cleared in memory (it was written straight back by the next applySettings()).
   try {
     const raw = localStorage.getItem('mf_settings');
-    if (raw) { const s = JSON.parse(raw); if (s.googleKey === 'AIzaSyC-cqQ06mqJyhQ89x3UAqF5in6PKSF9Sds') { s.googleKey = ''; localStorage.setItem('mf_settings', JSON.stringify(s)); } }
-    if (settings.googleKey === 'AIzaSyC-cqQ06mqJyhQ89x3UAqF5in6PKSF9Sds') settings.googleKey = '';
+    if (raw) { const s = JSON.parse(raw); if (s.googleKey === '[REDACTED-OLD-KEY]') { s.googleKey = ''; localStorage.setItem('mf_settings', JSON.stringify(s)); } }
+    if (settings.googleKey === '[REDACTED-OLD-KEY]') settings.googleKey = '';
   } catch { /* ignore */ }
   // ROUND 23b: gKeyOn() = a key exists AND Google has not refused it for access reasons (then the key-less Programmable Search box is used). Resets when the key is edited.
   let googleApiDead = false;
