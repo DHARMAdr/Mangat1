@@ -10,27 +10,45 @@ const { ipcMain } = require('electron');
 const pkg = require('./package.json');
 let win;
 
-// ---- AUTOMATIC CORE-FILE UPDATES (round 79) ------------------------------------------------------------------------------------------
-// WHY: the app keeps a copy of the site; this keeps that copy equal to the Mangat1 repository without building a new app.
-// HOW: ask GitHub for the newest commit; if it differs from the saved one, download every core file into <user data>/live; only when ALL arrived, save the commit id.
-//      The window opens <user data>/live/index.html when a finished update exists, else the copy built into the app (www).
-// IMPROVE: download only changed files; show progress.
-const REPO = 'DHARMAdr/Mangat1';
-const SKIP = /^(worker\.js|accounts-worker\.js|sw\.js|_headers|googledb.*|.*\.md|.*\.txt|.*\.zip)$/;
+// ---- AUTOMATIC CORE-FILE UPDATES (round 79, rewritten in ROUND 86) ----------------------------------------------------------------------
+// WHY: the app keeps a copy of the site; this keeps that copy equal to the repository the app was built from, without building a new app.
+//      BUG THAT WAS FIXED: the downloaded copy (<user data>/live) was ALWAYS preferred and survived an app upgrade, so a newly installed app kept running OLD files
+//      (new buttons never appeared) and every update re-downloaded all 21 MB.
+// HOW: www/build-info.json (written at build time) says which build this app is and the GitHub fingerprint of every built-in file.
+//      * The live copy is used ONLY when its saved build id equals this app's build id (a newer installed app therefore ignores and deletes an older copy).
+//      * An update asks GitHub for the newest commit, downloads ONLY the new / changed files (size checked + git fingerprint checked), copies the built-in www folder and puts them on top,
+//        and switches over only when everything arrived.
+// IMPROVE: show progress; offer "restart now".
+const wwwDir = path.join(__dirname, 'www');
+let builtInfo = null;
+try { builtInfo = JSON.parse(fs.readFileSync(path.join(wwwDir, 'build-info.json'), 'utf8')); } catch { /* a development run has no build info: updates stay off */ }
+const REPO = (builtInfo && builtInfo.repo) || 'DHARMAdr/Mangat1';
+const SKIP = /^(worker\.js|accounts-worker\.js|server\.js|check-guide\.js|.*\.test\.js|sw\.js|live-update\.js|build-info\.json|_headers|googledb.*|.*\.md|.*\.txt|.*\.zip)$/;
 const liveDir = () => path.join(app.getPath('userData'), 'live');
-const liveOk = () => fs.existsSync(path.join(liveDir(), 'index.html')) && fs.existsSync(path.join(liveDir(), '.sha'));
+const readIf = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
+const liveOk = () => !!builtInfo && fs.existsSync(path.join(liveDir(), 'index.html')) && readIf(path.join(liveDir(), '.build')) === builtInfo.build;   // only a copy made for THIS build counts
+function dropStaleLive() { if (fs.existsSync(liveDir()) && !liveOk()) fs.rmSync(liveDir(), { recursive: true, force: true }); }
+function copyDir(from, to) {                                         // plain recursive copy (works for the files packed inside the app)
+  fs.mkdirSync(to, { recursive: true });
+  for (const e of fs.readdirSync(from, { withFileTypes: true })) { const f = path.join(from, e.name), t = path.join(to, e.name); if (e.isDirectory()) copyDir(f, t); else fs.writeFileSync(t, fs.readFileSync(f)); }
+}
 async function liveUpdate(force) {
   try {
+    if (!builtInfo) return { state: 'error', message: 'This app has no build information.' };
     const hdr = { Accept: 'application/vnd.github+json', 'User-Agent': 'MangaFlow-app' };
     const c = await (await fetch('https://api.github.com/repos/' + REPO + '/commits/main', { headers: hdr })).json();
     if (!c.sha) throw new Error('GitHub gave no answer');
-    const have = fs.existsSync(path.join(liveDir(), '.sha')) ? fs.readFileSync(path.join(liveDir(), '.sha'), 'utf8') : '';
+    if (c.sha === builtInfo.commit) return { state: 'same', message: 'This app already has the newest files (build ' + builtInfo.build + ').' };
+    const have = liveOk() ? readIf(path.join(liveDir(), '.sha')) : '';
     if (!force && have === c.sha) return { state: 'same', message: 'Core files are already the newest.' };
     const tree = await (await fetch('https://api.github.com/repos/' + REPO + '/git/trees/' + c.sha + '?recursive=1', { headers: hdr })).json();
-    const files = (tree.tree || []).filter(t => t.type === 'blob' && !/^(apps|\.github)\//.test(t.path) && !SKIP.test(t.path.split('/').pop()) && /\.(html|js|css|webmanifest|png|json|wasm|traineddata|gz|svg|ico|jpg)$/i.test(t.path));
-    if (!files.length) throw new Error('no files listed');
+    const all = (tree.tree || []).filter(t => t.type === 'blob' && !/^(apps|\.github)\//.test(t.path) && !SKIP.test(t.path.split('/').pop()) && /\.(html|js|css|webmanifest|png|json|wasm|traineddata|gz|svg|ico|jpg)$/i.test(t.path));
+    if (!all.length) throw new Error('no files listed');
+    const changed = all.filter(t => builtInfo.files[t.path] !== t.sha);                   // only what is new or different from the built-in copy
+    if (!changed.length) { fs.rmSync(liveDir(), { recursive: true, force: true }); return { state: 'same', message: 'Core files are already the newest.' }; }
     const tmp = liveDir() + '.tmp'; fs.rmSync(tmp, { recursive: true, force: true });
-    for (const f of files) {
+    copyDir(wwwDir, tmp);                                                                   // start from the complete built-in copy ...
+    for (const f of changed) {                                                              // ... and lay the changed files on top
       const r = await fetch('https://raw.githubusercontent.com/' + REPO + '/' + c.sha + '/' + f.path.split('/').map(encodeURIComponent).join('/'));
       if (!r.ok) throw new Error(f.path + ' -> ' + r.status);
       const buf = Buffer.from(await r.arrayBuffer());
@@ -41,12 +59,13 @@ async function liveUpdate(force) {
       const dest = path.resolve(tmp, f.path); if (!dest.startsWith(path.resolve(tmp) + path.sep)) throw new Error('unsafe path in update');
       fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.writeFileSync(dest, buf);
     }
-    fs.writeFileSync(path.join(tmp, '.sha'), c.sha);
+    fs.writeFileSync(path.join(tmp, '.sha'), c.sha); fs.writeFileSync(path.join(tmp, '.build'), builtInfo.build);
     fs.rmSync(liveDir(), { recursive: true, force: true }); fs.renameSync(tmp, liveDir());      // switch over only now: everything arrived
-    return { state: 'updated', message: 'Updated (' + files.length + ' files). Restart the app to use the new version.' };
+    return { state: 'updated', message: 'Updated (' + changed.length + ' changed file' + (changed.length === 1 ? '' : 's') + '). Restart the app to use the new version.' };
   } catch (e) { return { state: 'error', message: 'Could not update: ' + (e && e.message || e) }; }
 }
 function liveReset() { fs.rmSync(liveDir(), { recursive: true, force: true }); return { state: 'updated', message: 'Built-in version restored. Restart the app.' }; }
+ipcMain.handle('mf-app-info', () => ({ build: builtInfo && builtInfo.build, builtAt: builtInfo && builtInfo.builtAt, commit: builtInfo && builtInfo.commit && builtInfo.commit.slice(0, 7), repo: REPO, usingUpdatedCopy: liveOk(), updatedCommit: liveOk() ? readIf(path.join(liveDir(), '.sha')).slice(0, 7) : '' }));
 ipcMain.handle('mf-live-update', (_e, force) => liveUpdate(!!force));
 ipcMain.handle('mf-live-reset', () => liveReset());
 
@@ -55,6 +74,7 @@ function linkFrom(argv) { return (argv || []).find(a => /^https?:\/\//i.test(a))
 
 function openSite(link) {
   const opts = link ? { search: 'url=' + encodeURIComponent(link) } : {};
+  dropStaleLive();                                                       // ROUND 86: a copy made for an older build is deleted, never used
   const root = liveOk() ? liveDir() : path.join(__dirname, 'www');        // newer downloaded files first, built-in copy as the fallback
   win.loadFile(path.join(root, 'index.html'), opts);
 }

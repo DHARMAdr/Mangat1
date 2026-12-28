@@ -10,3 +10,5 @@ contextBridge.exposeInMainWorld('MF_APP', { version: arg.slice(13) || '0.0.0', p
 // the Settings buttons call these (see pwa.js): download newer core files / go back to the built-in ones
 contextBridge.exposeInMainWorld('MFLiveUpdate', force => ipcRenderer.invoke('mf-live-update', !!force));
 contextBridge.exposeInMainWorld('MFLiveReset', () => ipcRenderer.invoke('mf-live-reset'));
+
+contextBridge.exposeInMainWorld('MFAppInfo', () => ipcRenderer.invoke('mf-app-info'));   // ROUND 86: Settings > App info
